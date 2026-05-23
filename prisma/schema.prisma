@@ -1,0 +1,135 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+    provider = "prisma-client-js"
+    output   = "../generated/prisma"
+}
+
+datasource db {
+    provider  = "postgresql"
+    url       = env("DATABASE_URL")
+    // directUrl is used by Prisma Migrate (bypasses the connection pooler)
+    directUrl = env("DIRECT_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum ScrapeFrequency {
+    HIGH  // every 6 hours — high-activity sources (CFPB, SEC)
+    DAILY // every 24 hours — quieter state regulators (NYDFS, CA DFPI)
+}
+
+enum ImpactLevel {
+    LOW
+    MEDIUM
+    HIGH
+    CRITICAL
+}
+
+enum SubscriptionPlan {
+    FREE           // headlines only; no full report access
+    PAY_PER_REPORT // credited; one credit = one full report
+    MONTHLY        // unlimited full reports
+}
+
+enum SubscriptionStatus {
+    ACTIVE
+    CANCELLED
+    EXPIRED
+    PAST_DUE
+}
+
+// ---------------------------------------------------------------------------
+// WatchedSource — a regulatory body we scrape on a recurring schedule
+// ---------------------------------------------------------------------------
+model WatchedSource {
+    id   String @id @default(cuid())
+    name String // "CFPB", "SEC", "FDIC", "NYDFS", "CA DFPI"
+    slug String @unique // "cfpb", "sec", "fdic", "nydfs", "ca-dfpi"
+
+    baseUrl   String // e.g. https://www.consumerfinance.gov
+    scrapeUrl String // exact URL we fetch (press release feed, news page, etc.)
+
+    frequency ScrapeFrequency @default(DAILY)
+    isActive  Boolean         @default(true)
+
+    lastScrapedAt   DateTime?
+    lastContentHash String? // SHA-256 of last raw body; skip scrape if unchanged
+
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    changes RegulatoryChange[]
+
+    @@index([slug])
+    @@index([frequency, isActive])
+}
+
+// ---------------------------------------------------------------------------
+// RegulatoryChange — one detected change (press release, rule, guidance, etc.)
+// ---------------------------------------------------------------------------
+model RegulatoryChange {
+    id       String        @id @default(cuid())
+    sourceId String
+    source   WatchedSource @relation(fields: [sourceId], references: [id])
+
+    title String
+    url   String // canonical link to the official document
+
+    // Content fingerprinting
+    contentHash String // SHA-256 of normalised raw content
+    rawContent  String // full scraped text; kept for diffing & re-summarising
+
+    // Claude-generated output
+    diffSummary      String? // plain-English "what changed and why it matters"
+    impactLevel      ImpactLevel @default(MEDIUM)
+    impactRationale  String? // one-liner explaining the impact rating
+    tags             String[]    @default([]) // e.g. ["mortgage", "TILA", "servicing"]
+
+    // Dates
+    publishedAt DateTime? // date on the regulator's page, when parseable
+    scrapedAt   DateTime  @default(now())
+
+    // Senso knowledge-base integration
+    sensoDocId    String?
+    sensoSyncedAt DateTime?
+
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    @@unique([sourceId, contentHash]) // prevents duplicate ingestion of same content
+    @@index([sourceId])
+    @@index([scrapedAt])
+    @@index([impactLevel])
+}
+
+// ---------------------------------------------------------------------------
+// Subscription — user access tier, gated by MPP
+// ---------------------------------------------------------------------------
+model Subscription {
+    id        String @id @default(cuid())
+    userEmail String
+
+    plan   SubscriptionPlan   @default(FREE)
+    status SubscriptionStatus @default(ACTIVE)
+
+    // MPP (payment gateway) references
+    mppCustomerId     String?
+    mppSubscriptionId String?
+
+    // Pay-per-report credit balance (decremented on each report download)
+    reportCredits Int @default(0)
+
+    // Postgres array of WatchedSource slugs the user wants alerts for
+    watchedSourceSlugs String[] @default([])
+
+    expiresAt DateTime?
+    createdAt DateTime  @default(now())
+    updatedAt DateTime  @updatedAt
+
+    @@index([userEmail])
+    @@index([status])
+}

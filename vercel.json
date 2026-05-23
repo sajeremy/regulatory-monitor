@@ -1,0 +1,12 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/scrape-high",
+      "schedule": "0 */6 * * *"
+    },
+    {
+      "path": "/api/cron/scrape-daily",
+      "schedule": "0 8 * * *"
+    }
+  ]
+}
