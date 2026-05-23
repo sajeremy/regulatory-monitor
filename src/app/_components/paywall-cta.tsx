@@ -2,14 +2,18 @@
 
 import { useState } from "react";
 import { useEmail } from "./use-email";
+import { useDemo } from "./use-demo";
 
 interface PaywallCtaProps {
   /** Pass the change ID in case we want to deep-link post-purchase */
   changeId?: string;
+  /** Called when user activates demo mode so the parent can re-query */
+  onDemoEnabled?: () => void;
 }
 
-export function PaywallCta({ changeId: _changeId }: PaywallCtaProps) {
+export function PaywallCta({ changeId: _changeId, onDemoEnabled }: PaywallCtaProps) {
   const { email, setEmail } = useEmail();
+  const { enableDemo } = useDemo();
   const [loading, setLoading] = useState<"PAY_PER_REPORT" | "MONTHLY" | null>(
     null,
   );
@@ -104,6 +108,22 @@ export function PaywallCta({ changeId: _changeId }: PaywallCtaProps) {
           {loading === "MONTHLY"
             ? "Redirecting…"
             : "Monthly Plan — $29/mo (unlimited)"}
+        </button>
+      </div>
+
+      {/* Demo option */}
+      <div className="mt-5 border-t border-slate-800 pt-4">
+        <p className="mb-2 text-xs text-slate-500">
+          Just exploring? Try a free demo to see a full report.
+        </p>
+        <button
+          onClick={() => {
+            enableDemo();
+            onDemoEnabled?.();
+          }}
+          className="text-xs font-medium text-slate-400 underline underline-offset-2 hover:text-white transition-colors"
+        >
+          👁 Try Demo — view full report without payment
         </button>
       </div>
     </div>

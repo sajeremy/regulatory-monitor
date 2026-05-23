@@ -77,7 +77,8 @@ async function getPlanForEmail(
   };
 }
 
-function hasFullAccess(planInfo: PlanInfo): boolean {
+function hasFullAccess(planInfo: PlanInfo, isDemo = false): boolean {
+  if (isDemo) return true;
   return (
     planInfo.status === "ACTIVE" &&
     (planInfo.plan === "MONTHLY" ||
@@ -110,11 +111,14 @@ export const changesRouter = createTRPCRouter({
 
         // Auth (email identifies the user plan — no session layer yet)
         userEmail: z.string().email().optional(),
+
+        // Demo mode — grants full report access without payment
+        isDemo: z.boolean().optional(),
       }),
     )
     .query(async ({ ctx, input }) => {
       const planInfo = await getPlanForEmail(ctx.db, input.userEmail);
-      const canSeeFullReport = hasFullAccess(planInfo);
+      const canSeeFullReport = hasFullAccess(planInfo, input.isDemo);
 
       const where = {
         ...(input.sourceSlug && {
@@ -144,6 +148,7 @@ export const changesRouter = createTRPCRouter({
         nextCursor,
         plan: planInfo.plan,
         reportCredits: planInfo.reportCredits,
+        isDemo: input.isDemo ?? false,
       };
     }),
 
@@ -157,6 +162,9 @@ export const changesRouter = createTRPCRouter({
       z.object({
         id: z.string(),
         userEmail: z.string().email().optional(),
+
+        // Demo mode — grants full report access without payment
+        isDemo: z.boolean().optional(),
       }),
     )
     .query(async ({ ctx, input }) => {
@@ -170,11 +178,16 @@ export const changesRouter = createTRPCRouter({
         throw new TRPCError({ code: "NOT_FOUND", message: "Change not found" });
       }
 
+      // DEMO MODE — full access, no credits burned
+      if (input.isDemo) {
+        return { ...change, accessGranted: true, creditsRemaining: null, isDemo: true };
+      }
+
       const planInfo = await getPlanForEmail(ctx.db, input.userEmail);
 
       // MONTHLY — unrestricted
       if (planInfo.plan === "MONTHLY" && planInfo.status === "ACTIVE") {
-        return { ...change, accessGranted: true, creditsRemaining: null };
+        return { ...change, accessGranted: true, creditsRemaining: null, isDemo: false };
       }
 
       // PAY_PER_REPORT — burn 1 credit
@@ -193,6 +206,7 @@ export const changesRouter = createTRPCRouter({
           ...change,
           accessGranted: true,
           creditsRemaining: planInfo.reportCredits - 1,
+          isDemo: false,
         };
       }
 
@@ -206,7 +220,7 @@ export const changesRouter = createTRPCRouter({
 
       // Default FREE — strip paid fields
       const { diffSummary: _, impactRationale: __, rawContent: ___, sensoDocId: ____, ...headline } = change;
-      return { ...headline, accessGranted: false, creditsRemaining: null };
+      return { ...headline, accessGranted: false, creditsRemaining: null, isDemo: false };
     }),
 
   /**

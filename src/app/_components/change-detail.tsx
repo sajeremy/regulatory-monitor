@@ -3,14 +3,18 @@
 import Link from "next/link";
 import { api } from "~/trpc/react";
 import { useEmail } from "./use-email";
+import { useDemo } from "./use-demo";
 import { ImpactBadge } from "./impact-badge";
 import { PaywallCta } from "./paywall-cta";
 
 export function ChangeDetail({ id }: { id: string }) {
-  const { email, loaded } = useEmail();
+  const { email, loaded: emailLoaded } = useEmail();
+  const { demo, loaded: demoLoaded, disableDemo } = useDemo();
 
-  const { data, isLoading, error } = api.changes.get.useQuery(
-    { id, userEmail: email ?? undefined },
+  const loaded = emailLoaded && demoLoaded;
+
+  const { data, isLoading, error, refetch } = api.changes.get.useQuery(
+    { id, userEmail: email ?? undefined, isDemo: demo },
     { enabled: loaded, retry: false },
   );
 
@@ -71,7 +75,7 @@ export function ChangeDetail({ id }: { id: string }) {
             ⚠ You have no report credits remaining.
           </p>
         )}
-        <PaywallCta changeId={id} />
+        <PaywallCta changeId={id} onDemoEnabled={() => void refetch()} />
       </Shell>
     );
   }
@@ -82,6 +86,28 @@ export function ChangeDetail({ id }: { id: string }) {
 
   return (
     <Shell>
+      {/* Demo mode banner */}
+      {demo && (
+        <div className="mb-6 flex items-center justify-between rounded-lg border border-amber-700/60 bg-amber-950/40 px-4 py-3 text-sm">
+          <div className="flex items-center gap-2 text-amber-300">
+            <span>👁</span>
+            <span>
+              <span className="font-semibold">Demo mode</span> — viewing full
+              report without payment. Upgrade to get ongoing alerts.
+            </span>
+          </div>
+          <button
+            onClick={() => {
+              disableDemo();
+              void refetch();
+            }}
+            className="ml-4 shrink-0 text-xs text-amber-500 underline underline-offset-2 hover:text-amber-300 transition-colors"
+          >
+            Exit demo
+          </button>
+        </div>
+      )}
+
       <MetaRow
         sourceName={data.source.name}
         impactLevel={data.impactLevel}

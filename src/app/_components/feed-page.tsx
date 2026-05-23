@@ -3,17 +3,20 @@
 import { useState } from "react";
 import { api } from "~/trpc/react";
 import { useEmail } from "./use-email";
+import { useDemo } from "./use-demo";
 import { ChangeCard } from "./change-card";
 import { FeedFilters } from "./feed-filters";
 
 type ImpactLevel = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
 
 export function FeedPage() {
-  const { email, setEmail, loaded } = useEmail();
+  const { email, setEmail, loaded: emailLoaded } = useEmail();
+  const { demo, loaded: demoLoaded, enableDemo, disableDemo } = useDemo();
   const [sourceSlug, setSourceSlug] = useState<string | undefined>();
   const [impactLevel, setImpactLevel] = useState<ImpactLevel | undefined>();
   const [emailDraft, setEmailDraft] = useState("");
-  const [showEmailBanner, setShowEmailBanner] = useState(false);
+
+  const loaded = emailLoaded && demoLoaded;
 
   const { data, isLoading } = api.changes.list.useQuery(
     {
@@ -21,6 +24,7 @@ export function FeedPage() {
       userEmail: email ?? undefined,
       sourceSlug,
       impactLevel,
+      isDemo: demo,
     },
     { enabled: loaded },
   );
@@ -29,10 +33,7 @@ export function FeedPage() {
   const plan = data?.plan ?? "FREE";
   const credits = data?.reportCredits ?? 0;
   const accessGranted =
-    plan === "MONTHLY" || (plan === "PAY_PER_REPORT" && credits > 0);
-
-  // Show email prompt banner if user hasn't signed in yet
-  const showBanner = loaded && !email && !showEmailBanner === false;
+    demo || plan === "MONTHLY" || (plan === "PAY_PER_REPORT" && credits > 0);
 
   return (
     <div className="min-h-screen bg-slate-950 text-white">
@@ -69,6 +70,24 @@ export function FeedPage() {
         </div>
       )}
 
+      {/* Demo mode banner */}
+      {demo && (
+        <div className="border-b border-amber-800/50 bg-amber-950/50 px-4 py-2">
+          <div className="mx-auto flex max-w-5xl items-center justify-between">
+            <p className="text-xs text-amber-300">
+              👁 <span className="font-semibold">Demo mode</span> — full AI
+              summaries unlocked. Upgrade to get real-time alerts.
+            </p>
+            <button
+              onClick={disableDemo}
+              className="text-xs text-amber-500 underline underline-offset-2 hover:text-amber-300 transition-colors"
+            >
+              Exit demo
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Page header */}
       <div className="border-b border-slate-800 px-4 py-6">
         <div className="mx-auto max-w-5xl">
@@ -77,12 +96,20 @@ export function FeedPage() {
             Latest updates from CFPB, SEC, FDIC, NYDFS, and CA DFPI — AI
             summaries on every change.
           </p>
-          {plan !== "FREE" && (
+          {plan !== "FREE" && !demo && (
             <p className="mt-1 text-xs text-blue-400">
               {plan === "MONTHLY"
                 ? "✓ Monthly plan — unlimited report access"
                 : `${credits} report credit${credits !== 1 ? "s" : ""} remaining`}
             </p>
+          )}
+          {plan === "FREE" && !demo && loaded && (
+            <button
+              onClick={enableDemo}
+              className="mt-2 text-xs text-slate-500 underline underline-offset-2 hover:text-slate-300 transition-colors"
+            >
+              👁 Try demo — see full AI summaries without payment
+            </button>
           )}
         </div>
       </div>
